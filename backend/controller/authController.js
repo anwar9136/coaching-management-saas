@@ -3,58 +3,21 @@ import User from '../models/User.js';
 import Instructor from '../models/Instructor.js';
 import Student from '../models/Student.js'
 import jwt from 'jsonwebtoken';
+import { sendInstructorOtp } from './instructorAuthController.js';
 
 export const registerUser = async (req, res) => {
-    try {
-        const { name, email, password, role } = req.body;
+    const requestedRole = req.body?.role;
 
-        // Basic validation
-        if (!name || !email || !password) {
-            return res.status(400).json({
-                success: false,
-                message: "Please provide name, email and password"
-            });
-        }
-
-        // Check if user already exists in either collection
-        const existingUser = await User.findOne({ email });
-        if (existingUser) {
-            return res.status(400).json({
-                success: false,
-                message: "User with this email already exists"
-            });
-        }
-
-        const finalRole = role === 'instructor'? 'pendingInstructor' : 'student';
-        // Create new user
-        const user = await User.create({
-            name,
-            email,
-            password,
-            role: finalRole   // default to instructor
-        });
-
-
-        // Remove password from response
-        const userResponse = user.toObject();
-        delete userResponse.password;
-        const message = finalRole === "pendingInstructor"
-        ? "Registration successful. Awaiting admin approval."
-        : "Registration successful.";
-
-        res.status(201).json({
-            success: true,
-            message,
-            data: userResponse
-        });
-
-    } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: "Server Error",
-            error: error.message
-        });
+    // Never allow arbitrary roles (e.g., admin, instructor) via public registration.
+    // Instructor signups must complete email OTP verification before entering the admin queue.
+    if (requestedRole === 'instructor' || requestedRole === undefined) {
+        return sendInstructorOtp(req, res);
     }
+
+    return res.status(400).json({
+        success: false,
+        message: "Direct registration without email verification is not permitted. Use the appropriate OTP verification endpoint."
+    });
 };
 
 export const loginUser = async (req, res) => {
@@ -135,4 +98,4 @@ export const logoutUser = (req, res) =>{
     })
 }
 
-export default {registerUser, loginUser, logoutUser}
+export default { registerUser, loginUser, logoutUser}

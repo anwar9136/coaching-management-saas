@@ -8,6 +8,8 @@ import instructorRoutes from './routes/instructor.routes.js'
 import programRoutes from './routes/program.routes.js'
 import errorHandler from './middleware/errorMiddleware.js';
 import authRoutes from './routes/auth.routes.js'
+import studentAuthRoutes from './routes/studentAuth.routes.js'
+import studentApplicationRoutes from './routes/studentApplication.routes.js'
 
 dotenv.config();
 const app = express()
@@ -29,6 +31,8 @@ app.use('/api/lectures', lectureRoutes);
 app.use('/api/instructors', instructorRoutes);
 app.use('/api/programs', programRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/student-auth', studentAuthRoutes);
+app.use('/api/student-applications', studentApplicationRoutes);
 
 app.use(errorHandler)
 const PORT = process.env.PORT || 5000;

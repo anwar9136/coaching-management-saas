@@ -119,9 +119,12 @@ const Login = () => {
                     </form>
                 </CardContent>
 
-                <CardFooter className="flex justify-center border-0 pt-6 pb-0 px-0">
+                <CardFooter className="flex flex-col gap-2 justify-center border-0 pt-6 pb-0 px-0">
                     <p className="text-sm text-neutral-500 text-center w-full">
-                        Don't have an account? <Link to="/register" className="font-medium text-neutral-900 hover:underline underline-offset-4 transition-all">Apply as Instructor</Link>
+                        New student? <Link to="/student-register" className="font-medium text-neutral-900 hover:underline underline-offset-4 transition-all">Apply for Admission</Link>
+                    </p>
+                    <p className="text-sm text-neutral-500 text-center w-full">
+                        Want to teach? <Link to="/register" className="font-medium text-neutral-900 hover:underline underline-offset-4 transition-all">Apply as Instructor</Link>
                     </p>
                 </CardFooter>
             </Card>

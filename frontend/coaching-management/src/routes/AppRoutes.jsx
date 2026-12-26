@@ -4,6 +4,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 // Public Pages
 import Login from '../pages/Login';
 import Register from '../pages/Register';
+import StudentRegister from '../pages/StudentRegister';
 import PendingApproval from '../pages/PendingApproval';
 
 // Layouts & Auth
@@ -27,6 +28,7 @@ import InstructorDetails from '../pages/admin/InstructorDetails';
 import CreateInstructor from '../pages/admin/CreateInstructor';
 import EditInstructor from '../pages/admin/EditInstructor';
 import PendingInstructor from '../pages/admin/PendingInstructor';
+import StudentApplications from '../pages/admin/StudentApplications';
 import Students from '../pages/admin/Students';
 
 // Instructor Pages
@@ -39,6 +41,7 @@ const AppRoutes = () => {
       {/* ==================== PUBLIC ROUTES ==================== */}
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/student-register" element={<StudentRegister />} />
       <Route path="/pending-approval" element={<PendingApproval />} />
 
       <Route 
@@ -85,6 +88,7 @@ const AppRoutes = () => {
           <Route path="/admin/pending-instructors" element={<PendingInstructor />} />
 
           {/* Students */}
+          <Route path="/admin/student-applications" element={<StudentApplications />} />
           <Route path="/admin/students" element={<Students />} />
         </Route>
       </Route>

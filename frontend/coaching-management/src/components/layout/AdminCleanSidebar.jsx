@@ -6,6 +6,7 @@ import {
   Users,
   UserPlus,
   GraduationCap,
+  ClipboardList,
   LogOut
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
@@ -27,8 +28,9 @@ export function AdminCleanSidebar() {
     { label: "Dashboard",          path: "/admin/dashboard",             icon: LayoutDashboard },
     { label: "Programs",           path: "/admin/programs",              icon: BookOpen },
     { label: "Instructors",        path: "/admin/instructors",           icon: Users },
-    { label: "Pending Requests",   path: "/admin/pending-instructors",   icon: UserPlus },
-    { label: "Students",           path: "/admin/students",              icon: GraduationCap },
+    { label: "Pending Requests",     path: "/admin/pending-instructors",   icon: UserPlus },
+    { label: "Student Applications", path: "/admin/student-applications",  icon: ClipboardList },
+    { label: "Students",             path: "/admin/students",              icon: GraduationCap },
   ];
 
   return (
