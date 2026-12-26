@@ -9,7 +9,9 @@ import {
     Users,
     GraduationCap,
     Clock,
-    AlertCircle
+    AlertCircle,
+    Send,
+    RefreshCw
 } from "lucide-react";
 
 const STATUS_BADGE = {
@@ -71,7 +73,10 @@ const StudentApplicationDetailModal = ({
     application,
     loading,
     onApproveClick,
-    onRejectClick
+    onRejectClick,
+    onResendActivation,
+    onRetryAccountSetup,
+    actionLoadingId
 }) => {
     const statusInfo = application
         ? STATUS_BADGE[application.status] || { variant: "default", label: application.status }
@@ -80,6 +85,12 @@ const StudentApplicationDetailModal = ({
         application &&
         application.status === "PENDING_APPROVAL" &&
         application.emailVerified === true;
+    const isApproved = application && application.status === "APPROVED";
+    const isActivated = Boolean(application?.userId?.isActive);
+    const canResendActivation =
+        isApproved && application.accountCreated && !isActivated;
+    const canRetrySetup = isApproved && !application.accountCreated;
+    const isBusy = application && actionLoadingId === application._id;
 
     return (
         <Modal
@@ -244,6 +255,44 @@ const StudentApplicationDetailModal = ({
                                         label="Reviewed At"
                                         value={formatDateTime(application.reviewedAt)}
                                     />
+                                    {application.status === "APPROVED" && (
+                                        <>
+                                            <DetailItem
+                                                label="Account Creation"
+                                                value={
+                                                    application.accountCreated
+                                                        ? "Created"
+                                                        : "Pending / Failed"
+                                                }
+                                            />
+                                            <DetailItem
+                                                label="Account Activation"
+                                                value={
+                                                    !application.accountCreated
+                                                        ? "—"
+                                                        : isActivated
+                                                            ? "Activated"
+                                                            : "Awaiting Student Activation"
+                                                }
+                                            />
+                                            <DetailItem
+                                                label="Activation Email"
+                                                value={
+                                                    application.activationEmailSent
+                                                        ? `Sent (${formatDateTime(application.activationEmailSentAt)})`
+                                                        : "Not Sent / Failed"
+                                                }
+                                                fullWidth
+                                            />
+                                            {!application.activationEmailSent &&
+                                                application.activationEmailError && (
+                                                    <div className="sm:col-span-2 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+                                                        <strong>Last email error:</strong>{" "}
+                                                        {application.activationEmailError}
+                                                    </div>
+                                                )}
+                                        </>
+                                    )}
                                     {application.status === "REJECTED" && (
                                         <div className="sm:col-span-2 rounded-xl bg-red-50 border border-red-100 p-3.5">
                                             <p className="text-xs font-medium text-red-700">
@@ -266,6 +315,26 @@ const StudentApplicationDetailModal = ({
                 <Button variant="secondary" onClick={onClose}>
                     Close
                 </Button>
+                {canRetrySetup && onRetryAccountSetup && (
+                    <Button
+                        className="bg-[#ffdb5c] hover:bg-[#ffd338] text-neutral-900 border-0"
+                        onClick={() => onRetryAccountSetup(application)}
+                        disabled={isBusy}
+                    >
+                        <RefreshCw className={`h-4 w-4 mr-1.5 ${isBusy ? "animate-spin" : ""}`} />
+                        {isBusy ? "Creating..." : "Retry Account Setup"}
+                    </Button>
+                )}
+                {canResendActivation && onResendActivation && (
+                    <Button
+                        className="bg-[#ffdb5c] hover:bg-[#ffd338] text-neutral-900 border-0"
+                        onClick={() => onResendActivation(application)}
+                        disabled={isBusy}
+                    >
+                        <Send className="h-4 w-4 mr-1.5" />
+                        {isBusy ? "Sending..." : "Resend Activation Email"}
+                    </Button>
+                )}
                 {canReview && (
                     <>
                         <Button

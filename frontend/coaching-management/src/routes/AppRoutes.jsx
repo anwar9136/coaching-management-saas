@@ -5,6 +5,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import Login from '../pages/Login';
 import Register from '../pages/Register';
 import StudentRegister from '../pages/StudentRegister';
+import ActivateStudentAccount from '../pages/ActivateStudentAccount';
 import PendingApproval from '../pages/PendingApproval';
 
 // Layouts & Auth
@@ -42,6 +43,7 @@ const AppRoutes = () => {
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route path="/student-register" element={<StudentRegister />} />
+      <Route path="/activate-student-account" element={<ActivateStudentAccount />} />
       <Route path="/pending-approval" element={<PendingApproval />} />
 
       <Route 

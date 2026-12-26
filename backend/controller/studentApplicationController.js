@@ -1,5 +1,10 @@
 import mongoose from "mongoose";
 import StudentApplication from "../models/StudentApplication.js";
+import {
+    approveAndProvisionStudent,
+    resendStudentActivationEmail,
+    ProvisioningError
+} from "../services/studentAccountService.js";
 
 const ALLOWED_FILTER_STATUSES = ["PENDING_APPROVAL", "APPROVED", "REJECTED"];
 
@@ -91,6 +96,7 @@ export const getStudentApplications = async (req, res) => {
                 .select(SAFE_PROJECTION)
                 .populate("programId", "name description")
                 .populate("reviewedBy", "name email")
+                .populate("userId", "isActive emailVerified role")
                 .sort({ createdAt: -1 }),
             StudentApplication.countDocuments({ status: "PENDING_APPROVAL", emailVerified: true }),
             StudentApplication.countDocuments({ status: "APPROVED" }),
@@ -134,7 +140,8 @@ export const getStudentApplicationById = async (req, res) => {
         const application = await StudentApplication.findById(id)
             .select(SAFE_PROJECTION)
             .populate("programId", "name description")
-            .populate("reviewedBy", "name email");
+            .populate("reviewedBy", "name email")
+            .populate("userId", "isActive emailVerified role");
 
         if (!application) {
             return res.status(404).json({
@@ -158,8 +165,9 @@ export const getStudentApplicationById = async (req, res) => {
 
 /**
  * PATCH /api/student-applications/:id/approve
- * Admin-only atomic approval of a verified PENDING_APPROVAL application.
- * Does NOT create User, Student, or Enrollment records (deferred to Phase 5).
+ * Admin-only transactional approval of a verified PENDING_APPROVAL application.
+ * Creates User (inactive, no password), Student, and Program Enrollment atomically,
+ * then sends the activation link email (without rolling back account creation on email failure).
  */
 export const approveStudentApplication = async (req, res) => {
     try {
@@ -173,42 +181,125 @@ export const approveStudentApplication = async (req, res) => {
         }
 
         // Always derive reviewer identity from authenticated admin session, never req.body
-        const reviewerId = req.user._id;
+        const result = await approveAndProvisionStudent({
+            applicationId: id,
+            adminUserId: req.user._id,
+            allowApproveTransition: true
+        });
 
-        const updated = await StudentApplication.findOneAndUpdate(
-            {
-                _id: id,
-                status: "PENDING_APPROVAL",
-                emailVerified: true
-            },
-            {
-                $set: {
-                    status: "APPROVED",
-                    reviewedBy: reviewerId,
-                    reviewedAt: new Date(),
-                    rejectionReason: null
-                }
-            },
-            { returnDocument: "after", runValidators: true }
-        )
-            .select(SAFE_PROJECTION)
-            .populate("programId", "name description")
-            .populate("reviewedBy", "name email");
-
-        if (!updated) {
-            return buildStatusFailureResponse(id, res);
-        }
+        const message = result.activationEmailSent
+            ? "Student application approved, account created, and activation email sent successfully."
+            : "Student application approved and student account created, but the activation email could not be sent. You can retry sending it from the approved applications list.";
 
         return res.status(200).json({
             success: true,
-            message: "Student application approved successfully.",
-            data: updated
+            message,
+            accountCreated: result.accountCreated,
+            activationEmailSent: result.activationEmailSent,
+            activationEmailError: result.activationEmailError,
+            data: result.application
         });
     } catch (error) {
+        if (error instanceof ProvisioningError) {
+            return res.status(error.statusCode).json({
+                success: false,
+                code: error.code,
+                message: error.message
+            });
+        }
         console.error("Approve Student Application Error:", error?.message || error);
         return res.status(500).json({
             success: false,
             message: "Unable to approve student application. Please try again later."
+        });
+    }
+};
+
+/**
+ * POST /api/student-applications/:id/resend-activation
+ * Admin-only retry/resend of the student password activation email.
+ * Never creates duplicate User, Student, or Enrollment records.
+ */
+export const resendActivationEmail = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid application ID."
+            });
+        }
+
+        const result = await resendStudentActivationEmail({ applicationId: id });
+
+        return res.status(200).json({
+            success: true,
+            message: "Activation email sent successfully.",
+            activationEmailSent: result.activationEmailSent,
+            data: result.application
+        });
+    } catch (error) {
+        if (error instanceof ProvisioningError) {
+            return res.status(error.statusCode).json({
+                success: false,
+                code: error.code,
+                message: error.message
+            });
+        }
+        console.error("Resend Activation Email Error:", error?.message || error);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to resend activation email. Please try again later."
+        });
+    }
+};
+
+/**
+ * POST /api/student-applications/:id/retry-account-setup
+ * Admin-only safe retry if an APPROVED application does not yet have User/Student/Enrollment created.
+ */
+export const retryAccountSetup = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid application ID."
+            });
+        }
+
+        const result = await approveAndProvisionStudent({
+            applicationId: id,
+            adminUserId: req.user._id,
+            allowApproveTransition: false
+        });
+
+        const message = result.activationEmailSent
+            ? "Student account created and activation email sent successfully."
+            : "Student account created, but the activation email could not be sent. You can retry sending it.";
+
+        return res.status(200).json({
+            success: true,
+            message,
+            accountCreated: result.accountCreated,
+            activationEmailSent: result.activationEmailSent,
+            activationEmailError: result.activationEmailError,
+            data: result.application
+        });
+    } catch (error) {
+        if (error instanceof ProvisioningError) {
+            return res.status(error.statusCode).json({
+                success: false,
+                code: error.code,
+                message: error.message
+            });
+        }
+        console.error("Retry Account Setup Error:", error?.message || error);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to complete student account setup. Please try again later."
         });
     }
 };
@@ -297,5 +388,7 @@ export default {
     getStudentApplications,
     getStudentApplicationById,
     approveStudentApplication,
-    rejectStudentApplication
+    rejectStudentApplication,
+    resendActivationEmail,
+    retryAccountSetup
 };

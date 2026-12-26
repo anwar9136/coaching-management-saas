@@ -168,6 +168,46 @@ const studentApplicationSchema = new mongoose.Schema(
             trim: true,
             maxlength: [500, "Rejection reason cannot exceed 500 characters"],
             default: null
+        },
+
+        // Post-approval account provisioning & activation tracking (safe retries)
+        accountCreated: {
+            type: Boolean,
+            default: false
+        },
+        accountCreationStatus: {
+            type: String,
+            enum: ["NOT_CREATED", "CREATED", "FAILED"],
+            default: "NOT_CREATED"
+        },
+        userId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null
+        },
+        studentProfileId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Student",
+            default: null
+        },
+        enrollmentId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Enrollment",
+            default: null
+        },
+        activationEmailSent: {
+            type: Boolean,
+            default: false
+        },
+        activationEmailSentAt: {
+            type: Date,
+            default: null
+        },
+        activationEmailError: {
+            type: String,
+            trim: true,
+            maxlength: 300,
+            default: null
         }
     },
     {

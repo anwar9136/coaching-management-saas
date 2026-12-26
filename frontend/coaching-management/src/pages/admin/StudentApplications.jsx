@@ -26,7 +26,9 @@ import {
     Mail,
     Phone,
     Calendar,
-    BookOpen
+    BookOpen,
+    Send,
+    RefreshCw
 } from "lucide-react";
 
 const FILTER_TABS = [
@@ -52,6 +54,13 @@ const formatDate = (value) => {
     });
 };
 
+const getAccountStatusLabel = (app) => {
+    if (!app.accountCreated) return "Account setup pending";
+    if (app.userId?.isActive) return "Account activated";
+    if (app.activationEmailSent) return "Awaiting activation";
+    return "Activation email failed";
+};
+
 const StudentApplications = () => {
     const [activeStatus, setActiveStatus] = useState("PENDING_APPROVAL");
     const [searchInput, setSearchInput] = useState("");
@@ -65,7 +74,9 @@ const StudentApplications = () => {
     });
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [warningMessage, setWarningMessage] = useState("");
     const [successMessage, setSuccessMessage] = useState("");
+    const [actionLoadingId, setActionLoadingId] = useState(null);
 
     // Detail modal state
     const [detailModalOpen, setDetailModalOpen] = useState(false);
@@ -144,6 +155,7 @@ const StudentApplications = () => {
         setLoading(true);
         setActiveStatus(statusKey);
         setError("");
+        setWarningMessage("");
         setSuccessMessage("");
     };
 
@@ -169,6 +181,7 @@ const StudentApplications = () => {
         setDetailModalOpen(false);
         setActionModal({ isOpen: true, type: "approve", application });
         setError("");
+        setWarningMessage("");
         setSuccessMessage("");
     };
 
@@ -178,6 +191,7 @@ const StudentApplications = () => {
         setRejectionError("");
         setActionModal({ isOpen: true, type: "reject", application });
         setError("");
+        setWarningMessage("");
         setSuccessMessage("");
     };
 
@@ -212,16 +226,24 @@ const StudentApplications = () => {
 
         setSubmitting(true);
         setError("");
+        setWarningMessage("");
         setSuccessMessage("");
         setRejectionError("");
 
         try {
             if (type === "approve") {
                 const res = await studentApplicationService.approve(application._id);
-                setSuccessMessage(
-                    res.data?.message ||
-                        `Application for ${application.fullName} has been approved.`
-                );
+                if (res.data?.activationEmailSent === false) {
+                    setWarningMessage(
+                        res.data?.message ||
+                            `Application for ${application.fullName} was approved and the account was created, but the activation email failed to send. Use "Resend Activation" to retry.`
+                    );
+                } else {
+                    setSuccessMessage(
+                        res.data?.message ||
+                            `Application for ${application.fullName} approved, account created, and activation email sent.`
+                    );
+                }
             } else {
                 const res = await studentApplicationService.reject(
                     application._id,
@@ -252,6 +274,62 @@ const StudentApplications = () => {
         }
     };
 
+    const handleResendActivation = async (application) => {
+        if (actionLoadingId) return;
+        setActionLoadingId(application._id);
+        setError("");
+        setWarningMessage("");
+        setSuccessMessage("");
+        setDetailModalOpen(false);
+        try {
+            const res = await studentApplicationService.resendActivation(application._id);
+            setSuccessMessage(
+                res.data?.message || `Activation email sent to ${application.email}.`
+            );
+            await fetchApplications(activeStatus, debouncedSearch);
+        } catch (err) {
+            setError(
+                err.response?.data?.message ||
+                    "Failed to resend activation email. Please try again."
+            );
+            await fetchApplications(activeStatus, debouncedSearch);
+        } finally {
+            setActionLoadingId(null);
+        }
+    };
+
+    const handleRetryAccountSetup = async (application) => {
+        if (actionLoadingId) return;
+        setActionLoadingId(application._id);
+        setError("");
+        setWarningMessage("");
+        setSuccessMessage("");
+        setDetailModalOpen(false);
+        try {
+            const res = await studentApplicationService.retryAccountSetup(application._id);
+            if (res.data?.activationEmailSent === false) {
+                setWarningMessage(
+                    res.data?.message ||
+                        "Student account created, but activation email could not be sent."
+                );
+            } else {
+                setSuccessMessage(
+                    res.data?.message ||
+                        `Student account created and activation email sent to ${application.email}.`
+                );
+            }
+            await fetchApplications(activeStatus, debouncedSearch);
+        } catch (err) {
+            setError(
+                err.response?.data?.message ||
+                    "Failed to retry student account setup. Please try again."
+            );
+            await fetchApplications(activeStatus, debouncedSearch);
+        } finally {
+            setActionLoadingId(null);
+        }
+    };
+
     return (
         <div className="space-y-6">
             {/* Header */}
@@ -261,7 +339,7 @@ const StudentApplications = () => {
                         Student Applications
                     </h1>
                     <p className="text-sm text-neutral-500 mt-1">
-                        Review email-verified student registration applications
+                        Review email-verified student registration applications and account activation
                     </p>
                 </div>
             </div>
@@ -274,6 +352,13 @@ const StudentApplications = () => {
                 >
                     <AlertCircle className="h-5 w-5 mt-0.5 shrink-0" />
                     <span>{error}</span>
+                </div>
+            )}
+
+            {warningMessage && (
+                <div className="flex gap-3 rounded-2xl bg-amber-50 border border-amber-200 p-4 text-amber-900 text-sm">
+                    <AlertCircle className="h-5 w-5 mt-0.5 shrink-0 text-amber-600" />
+                    <span>{warningMessage}</span>
                 </div>
             )}
 
@@ -378,6 +463,12 @@ const StudentApplications = () => {
                                     };
                                     const canReview =
                                         app.status === "PENDING_APPROVAL" && app.emailVerified;
+                                    const isApproved = app.status === "APPROVED";
+                                    const isActivated = Boolean(app.userId?.isActive);
+                                    const canResend =
+                                        isApproved && app.accountCreated && !isActivated;
+                                    const canRetrySetup = isApproved && !app.accountCreated;
+                                    const isRowBusy = actionLoadingId === app._id;
 
                                     return (
                                         <TableRow key={app._id}>
@@ -411,7 +502,16 @@ const StudentApplications = () => {
                                                 )}
                                             </TableCell>
                                             <TableCell>
-                                                <Badge variant={badge.variant}>{badge.label}</Badge>
+                                                <div className="flex flex-col items-start gap-1">
+                                                    <Badge variant={badge.variant}>
+                                                        {badge.label}
+                                                    </Badge>
+                                                    {isApproved && (
+                                                        <span className="text-[11px] text-neutral-500">
+                                                            {getAccountStatusLabel(app)}
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </TableCell>
                                             <TableCell>
                                                 <div className="flex items-center justify-end gap-2">
@@ -423,6 +523,36 @@ const StudentApplications = () => {
                                                         <Eye className="h-3.5 w-3.5 mr-1" />
                                                         View
                                                     </Button>
+                                                    {canRetrySetup && (
+                                                        <Button
+                                                            size="sm"
+                                                            className="bg-[#ffdb5c] hover:bg-[#ffd338] text-neutral-900 border-0"
+                                                            disabled={isRowBusy}
+                                                            onClick={() =>
+                                                                handleRetryAccountSetup(app)
+                                                            }
+                                                        >
+                                                            <RefreshCw
+                                                                className={`h-3.5 w-3.5 mr-1 ${isRowBusy ? "animate-spin" : ""}`}
+                                                            />
+                                                            Retry Setup
+                                                        </Button>
+                                                    )}
+                                                    {canResend && (
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            disabled={isRowBusy}
+                                                            onClick={() =>
+                                                                handleResendActivation(app)
+                                                            }
+                                                        >
+                                                            <Send className="h-3.5 w-3.5 mr-1" />
+                                                            {isRowBusy
+                                                                ? "Sending..."
+                                                                : "Resend Activation"}
+                                                        </Button>
+                                                    )}
                                                     {canReview && (
                                                         <>
                                                             <Button
@@ -461,6 +591,12 @@ const StudentApplications = () => {
                             };
                             const canReview =
                                 app.status === "PENDING_APPROVAL" && app.emailVerified;
+                            const isApproved = app.status === "APPROVED";
+                            const isActivated = Boolean(app.userId?.isActive);
+                            const canResend =
+                                isApproved && app.accountCreated && !isActivated;
+                            const canRetrySetup = isApproved && !app.accountCreated;
+                            const isRowBusy = actionLoadingId === app._id;
 
                             return (
                                 <Card key={app._id} className="rounded-2xl">
@@ -481,6 +617,11 @@ const StudentApplications = () => {
                                                         </Badge>
                                                     )}
                                                 </div>
+                                                {isApproved && (
+                                                    <p className="text-[11px] text-neutral-500 mt-1">
+                                                        {getAccountStatusLabel(app)}
+                                                    </p>
+                                                )}
                                             </div>
                                         </div>
 
@@ -513,6 +654,27 @@ const StudentApplications = () => {
                                                 <Eye className="h-3.5 w-3.5 mr-1" />
                                                 View
                                             </Button>
+                                            {canRetrySetup && (
+                                                <Button
+                                                    size="sm"
+                                                    className="flex-1 bg-[#ffdb5c] hover:bg-[#ffd338] text-neutral-900 border-0"
+                                                    disabled={isRowBusy}
+                                                    onClick={() => handleRetryAccountSetup(app)}
+                                                >
+                                                    Retry Setup
+                                                </Button>
+                                            )}
+                                            {canResend && (
+                                                <Button
+                                                    variant="secondary"
+                                                    size="sm"
+                                                    className="flex-1"
+                                                    disabled={isRowBusy}
+                                                    onClick={() => handleResendActivation(app)}
+                                                >
+                                                    {isRowBusy ? "Sending..." : "Resend Activation"}
+                                                </Button>
+                                            )}
                                             {canReview && (
                                                 <>
                                                     <Button
@@ -549,6 +711,9 @@ const StudentApplications = () => {
                 loading={detailLoading}
                 onApproveClick={openApproveModal}
                 onRejectClick={openRejectModal}
+                onResendActivation={handleResendActivation}
+                onRetryAccountSetup={handleRetryAccountSetup}
+                actionLoadingId={actionLoadingId}
             />
 
             {/* Approve / Reject Confirmation Modal */}
@@ -572,8 +737,10 @@ const StudentApplications = () => {
                             ({actionModal.application?.programId?.name || "Program"})?
                         </p>
                         <div className="rounded-xl bg-amber-50/80 border border-amber-200/70 p-3 text-xs text-amber-900">
-                            This marks the application as approved and records your review. Student
-                            account creation and activation will happen in the next phase.
+                            Approving this application will create an inactive student account,
+                            permanent student profile, and Program enrollment in a single
+                            transaction, then email a 30-minute activation link to set their
+                            password.
                         </div>
                         <div className="flex justify-end gap-3">
                             <Button

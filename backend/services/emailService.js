@@ -258,9 +258,149 @@ export const sendInstructorRegistrationEmail = async ({
         expiresInMinutes
     });
 
+/**
+ * Send a student account activation email containing a secure one-time link.
+ * Never logs the activation URL or raw token.
+ */
+export const sendStudentActivationEmail = async ({
+    to,
+    name,
+    programName,
+    activationUrl,
+    expiresInMinutes = 30
+}) => {
+    if (!to || !activationUrl) {
+        throw new EmailDeliveryError("Recipient email and activation URL are required.", 400);
+    }
+
+    const client = getResendClient();
+    const from = getFromEmail();
+
+    const safeName = name ? escapeHtml(name.trim()) : "Student";
+    const safeProgram = programName ? escapeHtml(programName.trim()) : "your selected program";
+    const safeUrl = escapeHtml(activationUrl);
+    const year = new Date().getFullYear();
+
+    const subject = "Your Admission is Approved — Activate Your Student Account";
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Activate Your Student Account</title>
+</head>
+<body style="margin:0;padding:0;background-color:#fcfbfa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1f2937;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#fcfbfa;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:20px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.04);">
+          <tr>
+            <td style="background-color:#171717;padding:24px 32px;">
+              <p style="margin:0;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#ffdb5c;font-weight:700;">${escapeHtml(PLATFORM_NAME)}</p>
+              <h1 style="margin:8px 0 0 0;font-size:22px;font-weight:600;color:#ffffff;line-height:1.3;">Welcome! Activate Your Account</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;">
+              <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#374151;">Hello ${safeName},</p>
+              <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#374151;">
+                Congratulations! Your admission application for <strong>${safeProgram}</strong> has been approved by our administration team.
+              </p>
+              <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#374151;">
+                Click the button below to set your password and activate your student account:
+              </p>
+
+              <div style="text-align:center;margin:0 0 24px 0;">
+                <a href="${safeUrl}" style="display:inline-block;background-color:#ffdb5c;color:#171717;text-decoration:none;font-weight:600;font-size:15px;padding:14px 30px;border-radius:999px;">
+                  Set Password &amp; Activate Account
+                </a>
+              </div>
+
+              <div style="background-color:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:12px 16px;margin:0 0 20px 0;">
+                <p style="margin:0;font-size:13px;line-height:1.5;color:#92400e;">
+                  <strong>This link expires in ${Number(expiresInMinutes)} minutes</strong> and can only be used once. If it expires, please contact the administration team to resend a new activation link.
+                </p>
+              </div>
+
+              <p style="margin:0 0 10px 0;font-size:12px;line-height:1.5;color:#6b7280;">
+                If the button doesn&apos;t work, copy and paste this link into your browser:
+              </p>
+              <p style="margin:0 0 20px 0;font-size:12px;line-height:1.5;color:#374151;word-break:break-all;">
+                ${safeUrl}
+              </p>
+
+              <p style="margin:0;font-size:13px;line-height:1.6;color:#6b7280;">
+                <strong style="color:#374151;">Security notice:</strong> Never share this activation link with anyone. If you did not apply for admission, please ignore this email.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color:#f9fafb;border-top:1px solid #f3f4f6;padding:18px 32px;text-align:center;">
+              <p style="margin:0;font-size:12px;color:#9ca3af;">&copy; ${year} ${escapeHtml(PLATFORM_NAME)}. This is an automated message; please do not reply.</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    const text = [
+        `${PLATFORM_NAME} — Activate Your Student Account`,
+        "",
+        `Hello ${name ? name.trim() : "Student"},`,
+        "",
+        `Congratulations! Your admission application for ${programName || "your selected program"} has been approved.`,
+        "",
+        "Use the link below to set your password and activate your student account:",
+        activationUrl,
+        "",
+        `This link expires in ${expiresInMinutes} minutes and can only be used once.`,
+        "",
+        "Security notice: Never share this activation link with anyone."
+    ].join("\n");
+
+    let response;
+    try {
+        response = await client.emails.send({
+            from,
+            to,
+            subject,
+            html,
+            text
+        });
+    } catch (err) {
+        console.error("Resend activation email request failed:", {
+            message: err?.message || "Unknown email provider error"
+        });
+        throw new EmailDeliveryError(
+            "Unable to deliver activation email at this time. Please retry sending the activation link.",
+            502
+        );
+    }
+
+    if (response?.error) {
+        console.error("Resend API returned an error for activation email:", {
+            name: response.error.name,
+            message: response.error.message
+        });
+        throw new EmailDeliveryError(
+            "Unable to deliver activation email at this time. Please retry sending the activation link.",
+            502
+        );
+    }
+
+    return {
+        messageId: response?.data?.id || null
+    };
+};
+
 export default {
     sendOTPEmail,
     sendStudentRegistrationEmail,
     sendInstructorRegistrationEmail,
+    sendStudentActivationEmail,
     EmailDeliveryError
 };

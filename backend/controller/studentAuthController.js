@@ -3,7 +3,12 @@ import User from "../models/User.js";
 import Program from "../models/Program.js";
 import Course from "../models/Course.js";
 import StudentApplication from "../models/StudentApplication.js";
+import AccountActivationToken from "../models/AccountActivationToken.js";
 import { createOTP, verifyOTP, resendOTP, OtpError } from "../services/otpService.js";
+import {
+    hashActivationToken,
+    invalidateUserActivationTokens
+} from "../services/activationTokenService.js";
 
 const STUDENT_REGISTRATION_PURPOSE = "STUDENT_REGISTRATION";
 
@@ -383,10 +388,150 @@ export const getPublicCourses = async (req, res) => {
     }
 };
 
+/**
+ * POST /api/student-auth/activate-account
+ * Activates a student account using the one-time activation token and sets their password.
+ * NEVER accepts userId, email, or role from the client — resolves the account strictly from the token.
+ * Does NOT auto-login or issue a JWT.
+ */
+export const activateStudentAccount = async (req, res) => {
+    try {
+        const rawToken = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+        const password = typeof req.body?.password === "string" ? req.body.password : "";
+        const confirmPassword =
+            req.body?.confirmPassword !== undefined ? String(req.body.confirmPassword) : undefined;
+
+        if (!rawToken) {
+            return res.status(400).json({
+                success: false,
+                code: "TOKEN_REQUIRED",
+                message: "Activation token is required."
+            });
+        }
+
+        if (!password || password.length < 6) {
+            return res.status(400).json({
+                success: false,
+                code: "INVALID_PASSWORD",
+                message: "Password must be at least 6 characters long."
+            });
+        }
+
+        if (confirmPassword !== undefined && password !== confirmPassword) {
+            return res.status(400).json({
+                success: false,
+                code: "PASSWORD_MISMATCH",
+                message: "Passwords do not match."
+            });
+        }
+
+        const tokenHash = hashActivationToken(rawToken);
+        const now = new Date();
+
+        const tokenDoc = await AccountActivationToken.findOne({ tokenHash }).select("+tokenHash");
+        if (!tokenDoc) {
+            return res.status(400).json({
+                success: false,
+                code: "INVALID_TOKEN",
+                message:
+                    "This activation link is invalid. Please check the link or contact the administration team."
+            });
+        }
+
+        if (tokenDoc.usedAt) {
+            return res.status(400).json({
+                success: false,
+                code: "TOKEN_USED",
+                message:
+                    "This activation link has already been used. You can sign in with your password."
+            });
+        }
+
+        if (tokenDoc.invalidatedAt) {
+            return res.status(400).json({
+                success: false,
+                code: "TOKEN_INVALIDATED",
+                message:
+                    "This activation link is no longer valid because a newer link was sent. Please use the latest email."
+            });
+        }
+
+        if (tokenDoc.expiresAt <= now) {
+            return res.status(400).json({
+                success: false,
+                code: "TOKEN_EXPIRED",
+                message:
+                    "This activation link has expired. Please ask the administration team to resend a new link."
+            });
+        }
+
+        // Resolve the User strictly from the verified token — never from req.body
+        const user = await User.findById(tokenDoc.userId);
+        if (!user || user.role !== "student") {
+            return res.status(400).json({
+                success: false,
+                code: "INVALID_ACCOUNT",
+                message: "No eligible student account was found for this activation link."
+            });
+        }
+
+        if (user.isActive) {
+            return res.status(409).json({
+                success: false,
+                code: "ALREADY_ACTIVATED",
+                message: "This account has already been activated. Please sign in."
+            });
+        }
+
+        // Atomically consume the token so concurrent requests cannot reuse it
+        const consumed = await AccountActivationToken.findOneAndUpdate(
+            {
+                _id: tokenDoc._id,
+                usedAt: null,
+                invalidatedAt: null,
+                expiresAt: { $gt: now }
+            },
+            {
+                $set: { usedAt: now }
+            },
+            { returnDocument: "after" }
+        );
+
+        if (!consumed) {
+            return res.status(400).json({
+                success: false,
+                code: "TOKEN_USED",
+                message: "This activation link has already been used or expired."
+            });
+        }
+
+        // Existing User.pre('save') hashes password with bcryptjs automatically
+        user.password = password;
+        user.isActive = true;
+        await user.save();
+
+        // Invalidate any other unused activation tokens for this user
+        await invalidateUserActivationTokens(user._id);
+
+        return res.status(200).json({
+            success: true,
+            message:
+                "Your student account has been activated successfully. You can now sign in with your email and password."
+        });
+    } catch (error) {
+        console.error("Activate Student Account Error:", error?.message || error);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to activate your account right now. Please try again later."
+        });
+    }
+};
+
 export default {
     getPublicPrograms,
     getPublicCourses,
     sendStudentOtp,
     verifyStudentOtp,
-    resendStudentOtp
+    resendStudentOtp,
+    activateStudentAccount
 };

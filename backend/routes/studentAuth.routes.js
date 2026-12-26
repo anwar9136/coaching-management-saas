@@ -32,4 +32,10 @@ router.post(
     studentAuthController.resendStudentOtp
 );
 
+router.post(
+    "/activate-account",
+    otpVerifyLimiter,
+    studentAuthController.activateStudentAccount
+);
+
 export default router;

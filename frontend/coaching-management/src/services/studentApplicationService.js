@@ -9,7 +9,9 @@ export const studentApplicationService = {
     getById: (id) => api.get(`/student-applications/${id}`),
     approve: (id) => api.patch(`/student-applications/${id}/approve`),
     reject: (id, rejectionReason) =>
-        api.patch(`/student-applications/${id}/reject`, { rejectionReason })
+        api.patch(`/student-applications/${id}/reject`, { rejectionReason }),
+    resendActivation: (id) => api.post(`/student-applications/${id}/resend-activation`),
+    retryAccountSetup: (id) => api.post(`/student-applications/${id}/retry-account-setup`)
 };
 
 export default studentApplicationService;
